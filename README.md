@@ -30,7 +30,7 @@ Proyek kelompok PDTT (Kasus 6): sistem klasifikasi sumber kebisingan kota berbas
 
 1. Clone repositori
    ```bash
-   git clone https://github.com/<username>/pdtt-kebisingan-kota.git
+   git clone https://github.com/rizal-hamdani/pdtt-kebisingan-kota.git
    cd pdtt-kebisingan-kota
    ```
 2. Buat virtual environment dan pasang dependensi
