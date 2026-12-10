@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Lingkungan dan rahasia
+.env
+*.pem
+*.key
+
+# Data dan model besar (simpan di Drive/Hugging Face, bukan di Git)
+data/raw/
+data/field_recordings/
+data/processed/
+*.wav
+*.mp3
+*.flac
+*.h5
+*.keras
+*.pt
+*.joblib
+*.pkl
+!models/.gitkeep
+
+# Node (frontend)
+node_modules/
+dist/
+build/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Log
+*.log
+logs/
