@@ -37,7 +37,13 @@ RECORDINGS_VALIDATOR = {
             "model_name": {"enum": MODEL_NAMES},
             "model_version": {"bsonType": "string"},
             "processing_time_ms": {"bsonType": ["double", "int"], "minimum": 0},
-            "location": {"bsonType": "object"},
+            "location": {
+                "bsonType": "object",
+                "properties": {"name": {"bsonType": "string"}, "key": {"bsonType": "string"}},
+            },
+            "level_db": {"bsonType": ["double", "int"], "minimum": 0, "maximum": 140},
+            "noise_limit_db": {"bsonType": ["double", "int"]},
+            "status": {"enum": ["normal", "bising"]},
             "recorded_at": {"bsonType": "date"},
             "created_at": {"bsonType": "date"},
         },
@@ -114,6 +120,9 @@ def init_db(db: Database = None) -> Database:
         name="idx_class_created_at",
     )
     db.recordings.create_index([("source", ASCENDING)], name="idx_source")
+    db.recordings.create_index(
+        [("location.key", ASCENDING), ("created_at", DESCENDING)], name="idx_location_created_at"
+    )
 
     db.models.create_index(
         [("name", ASCENDING), ("version", ASCENDING)], unique=True, name="uq_name_version"

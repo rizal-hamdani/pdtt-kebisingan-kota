@@ -25,14 +25,22 @@ def overview(db: Database) -> dict:
                 "total": {"$sum": 1},
                 "avg_confidence": {"$avg": "$confidence"},
                 "avg_processing_time_ms": {"$avg": "$processing_time_ms"},
+                "avg_level_db": {"$avg": "$level_db"},
+                "bising_count": {"$sum": {"$cond": [{"$eq": ["$status", "bising"]}, 1, 0]}},
             }
         },
         {"$project": {"_id": 0}},
     ]
     result = list(db.recordings.aggregate(pipeline))
     if not result:
-        return {"total": 0, "avg_confidence": None, "avg_processing_time_ms": None}
-    return _round_fields(result, avg_confidence=4, avg_processing_time_ms=2)[0]
+        return {
+            "total": 0,
+            "avg_confidence": None,
+            "avg_processing_time_ms": None,
+            "avg_level_db": None,
+            "bising_count": 0,
+        }
+    return _round_fields(result, avg_confidence=4, avg_processing_time_ms=2, avg_level_db=1)[0]
 
 
 def per_class(db: Database) -> List[dict]:
@@ -121,3 +129,82 @@ def confusion_pairs(db: Database) -> List[dict]:
         },
     ]
     return list(db.recordings.aggregate(pipeline))
+
+
+MIN_HOUR_SAMPLES = 3  # minimal rekaman per jam agar layak dipilih sebagai "jam paling bising"
+
+# Waktu kejadian: waktu rekam bila diisi, jika tidak waktu data disimpan.
+_EVENT_TIME = {"$ifNull": ["$recorded_at", "$created_at"]}
+_HAS_LOCATION_AND_LEVEL = {"$match": {"location.name": {"$exists": True}, "level_db": {"$exists": True}}}
+
+
+def per_location(db: Database, tz_name: str = "Asia/Makassar") -> List[dict]:
+    """Ringkasan per lokasi: rata-rata dB, persen bising, sumber dominan, dan jam paling bising.
+
+    Jam dihitung dalam zona waktu `tz_name` (bukan UTC) agar sesuai jam setempat.
+    Hanya rekaman yang punya lokasi dan level dB yang dihitung.
+    """
+    summary = db.recordings.aggregate(
+        [
+            _HAS_LOCATION_AND_LEVEL,
+            {
+                "$group": {
+                    "_id": "$location.name",
+                    "count": {"$sum": 1},
+                    "avg_level_db": {"$avg": "$level_db"},
+                    "max_level_db": {"$max": "$level_db"},
+                    "bising_count": {"$sum": {"$cond": [{"$eq": ["$status", "bising"]}, 1, 0]}},
+                }
+            },
+        ]
+    )
+    by_class = db.recordings.aggregate(
+        [
+            _HAS_LOCATION_AND_LEVEL,
+            {"$group": {"_id": {"loc": "$location.name", "cls": "$predicted_class"}, "count": {"$sum": 1}}},
+        ]
+    )
+    by_hour = db.recordings.aggregate(
+        [
+            _HAS_LOCATION_AND_LEVEL,
+            {
+                "$group": {
+                    "_id": {"loc": "$location.name", "hour": {"$hour": {"date": _EVENT_TIME, "timezone": tz_name}}},
+                    "count": {"$sum": 1},
+                    "avg_level_db": {"$avg": "$level_db"},
+                }
+            },
+        ]
+    )
+
+    result = {}
+    for row in summary:
+        result[row["_id"]] = {
+            "location": row["_id"],
+            "count": row["count"],
+            "avg_level_db": round(row["avg_level_db"], 1),
+            "max_level_db": round(row["max_level_db"], 1),
+            "pct_bising": round(100 * row["bising_count"] / row["count"], 1),
+            "class_counts": {},
+            "hourly": [],
+        }
+    for row in by_class:
+        result[row["_id"]["loc"]]["class_counts"][row["_id"]["cls"]] = row["count"]
+    for row in by_hour:
+        result[row["_id"]["loc"]]["hourly"].append(
+            {"hour": row["_id"]["hour"], "count": row["count"], "avg_level_db": round(row["avg_level_db"], 1)}
+        )
+
+    for loc in result.values():
+        counts = loc["class_counts"]
+        # Sumber dominan: terbanyak; jika seri, urut abjad agar hasil tetap.
+        loc["dominant_class"] = min(counts, key=lambda c: (-counts[c], c)) if counts else None
+        loc["hourly"].sort(key=lambda h: h["hour"])
+        # Jam paling bising: rata-rata dB tertinggi, hanya dari jam dengan sampel cukup (rata-rata dari
+        # 1-2 rekaman mudah melonjak). Jika tak ada jam yang cukup, pakai semua jam. Seri: sampel lebih
+        # banyak, lalu jam lebih awal.
+        candidates = [h for h in loc["hourly"] if h["count"] >= MIN_HOUR_SAMPLES] or loc["hourly"]
+        best = min(candidates, key=lambda h: (-h["avg_level_db"], -h["count"], h["hour"])) if candidates else None
+        loc["noisiest_hour"] = best["hour"] if best else None
+        loc["noisiest_hour_count"] = best["count"] if best else 0
+    return sorted(result.values(), key=lambda x: (-x["avg_level_db"], x["location"]))

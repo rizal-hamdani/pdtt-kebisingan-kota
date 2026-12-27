@@ -14,13 +14,23 @@ from api.deps import db_of
 log = logging.getLogger("api.middleware")
 
 PUBLIC_PATHS = {"/", "/health", "/docs", "/redoc", "/openapi.json"}
+FRONTEND_PREFIX = "/app"  # berkas antarmuka (HTML/JS/CSS) bersifat publik; datanya tetap lewat API ber-key
+
+
+def is_public(path: str) -> bool:
+    return path in PUBLIC_PATHS or path == FRONTEND_PREFIX or path.startswith(FRONTEND_PREFIX + "/")
+
+
+def is_public_static(path: str) -> bool:
+    """Permintaan berkas antarmuka tidak dicatat agar request_logs tidak penuh."""
+    return path == FRONTEND_PREFIX or path.startswith(FRONTEND_PREFIX + "/")
 
 
 class ApiKeyMiddleware(BaseHTTPMiddleware):
     """Tolak permintaan tanpa header X-API-Key yang benar (kecuali jalur publik)."""
 
     async def dispatch(self, request, call_next):
-        if request.method == "OPTIONS" or request.url.path in PUBLIC_PATHS:
+        if request.method == "OPTIONS" or is_public(request.url.path):
             return await call_next(request)
 
         expected = config.api_key()
@@ -63,7 +73,7 @@ class RequestLogMiddleware:
             error = f"{type(exc).__name__}: {exc}"
             raise
         finally:
-            if scope["method"] != "OPTIONS":
+            if scope["method"] != "OPTIONS" and not is_public_static(scope["path"]):
                 client = scope.get("client")
                 doc = {
                     "method": scope["method"],
