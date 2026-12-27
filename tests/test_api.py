@@ -95,7 +95,7 @@ def test_predict_berhasil_dan_tersimpan(client, db):
     assert str(doc["_id"]) == body["id"]
     assert doc["source"] == "upload"
     assert doc["true_label"] == "siren"
-    assert doc["location"] == {"name": "Renon"}
+    assert doc["location"] == {"name": "Renon", "key": "renon"}
     assert isinstance(doc["duration_s"], float) and isinstance(doc["sample_rate"], int)
     assert isinstance(doc["confidence"], float) and isinstance(doc["processing_time_ms"], float)
 
@@ -245,3 +245,29 @@ def test_docs_punya_skema_api_key(client):
     assert spec["components"]["securitySchemes"]["APIKeyHeader"]["name"] == "X-API-Key"
     assert "security" in spec["paths"]["/stats"]["get"]
     assert "security" not in spec["paths"]["/health"]["get"]
+
+
+# --- antarmuka dan kelas ----------------------------------------------------
+
+def test_health_memuat_daftar_kelas(client):
+    classes = client.get("/health").json()["classes"]
+    assert "siren" in classes and len(classes) == 5
+
+
+def test_true_label_tidak_dikenal_ditolak(client, db):
+    r = post_audio(client, wav_bytes(), true_label="Sirine")
+    assert r.status_code == 400 and "siren" in r.json()["detail"]
+    assert db.recordings.count_documents({}) == 0
+
+
+def test_antarmuka_publik_tanpa_key_dan_tidak_dicatat(client, db):
+    r = client.get("/app/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert client.get("/app/js/api.js").status_code == 200
+    assert client.get("/app/css/style.css").status_code == 200
+    assert db.request_logs.count_documents({}) == 0
+
+
+def test_data_tetap_butuh_key_walau_antarmuka_publik(client):
+    client.get("/app/")
+    assert client.get("/recordings").status_code == 401

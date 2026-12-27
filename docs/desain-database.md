@@ -29,8 +29,11 @@ Alasan memakai MongoDB: tiap rekaman membawa metadata dan hasil prediksi yang be
 | `model_name` | string | ya | `random_forest`, `svm`, `cnn`, atau `stub` (prediksi palsu sebelum model asli ada) |
 | `model_version` | string | tidak | Mis. `v1` |
 | `processing_time_ms` | double | tidak | Waktu ekstraksi fitur dan inferensi |
-| `location` | object | tidak | `{"name": "Jl. Sudirman", "lat": -8.65, "lon": 115.21}` |
-| `recorded_at` | date | tidak | Waktu rekaman diambil (data lapangan) |
+| `level_db` | double | tidak | Perkiraan level kebisingan dB(A), 0 sampai 140 (lihat catatan di bawah) |
+| `noise_limit_db` | double | tidak | Ambang "bising" yang berlaku saat data disimpan |
+| `status` | string | tidak | `normal` atau `bising` (`level_db` >= `noise_limit_db`) |
+| `location` | object | tidak | `{"name": "Pasar Badung", "key": "pasar badung"}`. `key` = huruf kecil untuk pencocokan; penulisan berbeda disatukan ke nama pertama yang tercatat |
+| `recorded_at` | date | tidak | Waktu rekaman diambil (UTC). Jika kosong, dashboard memakai `created_at` |
 | `created_at` | date | ya | Waktu dokumen disimpan |
 
 Contoh dokumen:
@@ -48,10 +51,16 @@ Contoh dokumen:
   "model_name": "cnn",
   "model_version": "v1",
   "processing_time_ms": 214.5,
-  "location": {"name": "Perempatan Renon"},
-  "created_at": "2026-12-10T12:00:00Z"
+  "level_db": 78.4,
+  "noise_limit_db": 70.0,
+  "status": "bising",
+  "location": {"name": "Perempatan Renon", "key": "perempatan renon"},
+  "recorded_at": "2026-12-10T02:30:00Z",
+  "created_at": "2026-12-10T04:12:00Z"
 }
 ```
+
+Catatan: semua waktu disimpan dalam UTC. Jam untuk dashboard dihitung dalam zona waktu setempat (`APP_TIMEZONE`, bawaan `Asia/Makassar`). `noise_limit_db` ikut disimpan supaya data lama tetap bisa dipahami bila ambang di `.env` diubah kemudian.
 
 Keputusan desain: hasil prediksi disimpan di dalam dokumen rekaman (embedded), bukan di koleksi terpisah. Setiap rekaman hanya diprediksi satu kali per unggahan, dan sebagian besar kueri (`/recordings`, `/stats`) membutuhkan keduanya sekaligus, jadi tidak perlu `join`. Kalau nanti satu rekaman perlu dibandingkan di banyak model, bagian prediksi bisa dipisah menjadi koleksi `predictions`.
 
@@ -89,6 +98,7 @@ Log otomatis terhapus setelah 30 hari (indeks TTL) agar database tidak membengka
 | `recordings` | `created_at` (turun) | Daftar terbaru untuk `GET /recordings` |
 | `recordings` | `predicted_class` + `created_at` (turun) | Filter per kelas |
 | `recordings` | `source` | Pisahkan data lapangan dan unggahan |
+| `recordings` | `location.key` + `created_at` (turun) | Filter per lokasi |
 | `models` | `name` + `version` (unik) | Cegah versi ganda |
 | `request_logs` | `created_at` (TTL 30 hari) | Hapus log lama otomatis |
 
@@ -98,11 +108,18 @@ Semua ada di `api/pipelines.py`.
 
 | Fungsi | Dipakai oleh | Hasil |
 |---|---|---|
-| `overview()` | `/stats` | Total rekaman, rata-rata confidence, rata-rata waktu proses |
+| `overview()` | `/stats` | Total rekaman, rata-rata confidence, rata-rata waktu proses, rata-rata dB, jumlah bising |
 | `per_class()` | `/stats` | Jumlah dan rata-rata confidence per kelas prediksi |
 | `per_day(days)` | `/stats` | Jumlah rekaman per hari |
 | `per_model()` | `/stats`, dashboard | Perbandingan jumlah dan confidence tiap model |
+| `per_location(tz)` | `/stats`, dashboard per lokasi | Per lokasi: jumlah, rata-rata dan maksimum dB, persen bising, sumber dominan, profil rata-rata dB per jam, jam paling bising |
 | `confusion_pairs()` | dashboard | Pasangan (label asli, prediksi) beserta jumlahnya, untuk matriks konfusi data berlabel |
+
+### Cara `per_location` menentukan hasilnya
+
+- **Jam paling bising**: jam (zona waktu setempat) dengan rata-rata dB tertinggi, hanya dari jam yang punya minimal 3 rekaman. Rata-rata dari 1 sampai 2 rekaman mudah melonjak sehingga tidak layak dipilih. Jika tidak ada jam yang cukup, semua jam dipertimbangkan, dan jumlah rekamannya ditampilkan (`noisiest_hour_count`) agar pembaca tahu seberapa andal hasilnya.
+- **Sumber dominan**: kelas prediksi terbanyak di lokasi itu; jika seri, urutan abjad.
+- Rekaman tanpa lokasi atau tanpa `level_db` tidak ikut dihitung.
 
 ## Cara Membuat Database
 
@@ -111,4 +128,6 @@ python -m scripts.init_db        # buat koleksi, validator, dan indeks
 python -m scripts.seed_dummy     # isi data contoh (opsional, untuk pengembangan)
 ```
 
-Jangan menjalankan `seed_dummy` pada database yang sudah berisi data asli. Skrip itu memberi tanda `source: "dummy"` pada datanya dan menolak berjalan bila database tidak kosong, kecuali memakai `--force`.
+Setelah ada perubahan skema (mis. field baru), jalankan `init_db` lagi: validator koleksi diperbarui tanpa menghapus data.
+
+Data contoh bertanda `source: "dummy"`, berlokasi di tiga tempat, dengan jam ramai dan level dB yang berbeda agar dashboard per lokasi bisa dicoba. Untuk mengganti data contoh lama dengan yang baru, jalankan `python -m scripts.seed_dummy --reset` (hanya menghapus data `dummy`, data asli aman). Tanpa `--reset`, skrip menolak berjalan bila `recordings` sudah berisi data, kecuali memakai `--force`.
