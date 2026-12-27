@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Klasifikasi Kebisingan Kota</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>Klasifikasi Sumber Kebisingan Kota</h1>
+    <nav><a href="#unggah">Unggah</a><a href="#dashboard">Dashboard</a><a href="#lokasi">Per lokasi</a></nav>
+    <form id="key-form" class="key-form">
+      <input type="password" id="key-input" placeholder="API key" autocomplete="off" aria-label="API key">
+      <button type="submit">Simpan</button>
+    </form>
+  </header>
+  <p id="status-banner" class="banner" hidden></p>
+
+  <main>
+    <section id="unggah">
+      <h2>Unggah Rekaman</h2>
+      <form id="upload-form">
+        <label>File audio (.wav, .mp3, .flac, maks. 10 MB)
+          <input type="file" id="file-input" accept=".wav,.mp3,.flac,audio/*">
+        </label>
+        <audio id="audio-preview" controls hidden></audio>
+        <label>Lokasi rekaman *
+          <input type="text" id="location-name" list="location-list" required maxlength="100" placeholder="Mis. Pasar Badung">
+          <datalist id="location-list"></datalist>
+        </label>
+        <label>Waktu rekam *
+          <input type="datetime-local" id="recorded-at" required>
+        </label>
+        <label>Label asli (opsional, untuk data lapangan)
+          <select id="true-label"><option value="">- tidak diketahui -</option></select>
+        </label>
+        <button type="submit" id="submit-btn">Klasifikasikan</button>
+      </form>
+      <p id="upload-message" class="message"></p>
+
+      <div id="result" class="card" hidden>
+        <h3>Hasil Analisis</h3>
+        <p class="note">Sumber suara</p>
+        <p class="big" id="res-class"></p>
+        <p>Keyakinan: <strong id="res-confidence"></strong> &middot; Model: <span id="res-model"></span> &middot; Waktu proses: <span id="res-time"></span></p>
+        <p>Level kebisingan: <strong id="res-level"></strong> dB(A) <span id="res-status" class="badge"></span></p>
+        <p class="note">Ambang bising <span id="res-limit"></span> dB(A). Level dihitung dari rekaman ponsel yang belum dikalibrasi, jadi merupakan perkiraan.</p>
+        <p id="res-stub" class="message error" hidden>Peringatan: ini prediksi PALSU dari model sementara (stub), bukan hasil model sebenarnya.</p>
+        <div id="res-probs"></div>
+      </div>
+    </section>
+
+    <section id="dashboard">
+      <h2>Dashboard</h2>
+      <button id="refresh-btn" type="button">Segarkan</button>
+      <p id="dash-message" class="message"></p>
+      <p id="empty-note" class="message info" hidden>Belum ada rekaman. Unggah rekaman pertama di atas.</p>
+
+      <div class="stats">
+        <div class="card"><span>Total rekaman</span><strong id="stat-total">-</strong></div>
+        <div class="card"><span>Rata-rata level</span><strong id="stat-level">-</strong></div>
+        <div class="card"><span>Rekaman bising</span><strong id="stat-bising">-</strong></div>
+        <div class="card"><span>Rata-rata keyakinan</span><strong id="stat-conf">-</strong></div>
+      </div>
+
+      <div class="charts">
+        <div class="card"><h3>Rekaman per sumber suara</h3><canvas id="chart-class"></canvas></div>
+        <div class="card"><h3>Rekaman per hari (30 hari)</h3><canvas id="chart-day"></canvas></div>
+      </div>
+    </section>
+
+    <section id="lokasi">
+      <h2>Per Lokasi</h2>
+      <div class="card">
+        <h3>Ringkasan dan rekomendasi</h3>
+        <p class="note">Rekomendasi berupa saran awal berbasis aturan sederhana (ambang <span id="limit-note">70</span> dB(A)); mohon verifikasi di lapangan.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Lokasi</th><th>Rekaman</th><th>Rata-rata dB</th><th>% bising</th><th>Jam paling bising</th><th>Sumber dominan</th><th>Prioritas</th></tr></thead>
+            <tbody id="loc-body"></tbody>
+          </table>
+        </div>
+        <p id="loc-empty" class="message info" hidden>Belum ada rekaman yang memiliki lokasi.</p>
+        <ul id="reco-list" class="reco-list"></ul>
+      </div>
+
+      <div class="card">
+        <h3>Level rata-rata per jam</h3>
+        <label>Lokasi
+          <select id="hour-location"></select>
+        </label>
+        <canvas id="chart-hour"></canvas>
+        <p class="note">Batang merah melampaui ambang. Jam dengan sedikit rekaman kurang andal; lihat jumlah rekaman saat menyorot batang.</p>
+      </div>
+    </section>
+
+    <section id="rekaman">
+      <div class="card">
+        <h3>Daftar rekaman</h3>
+        <div class="filters">
+          <label>Sumber suara
+            <select id="filter-class"><option value="">Semua</option></select>
+          </label>
+          <label>Lokasi
+            <select id="filter-location"><option value="">Semua</option></select>
+          </label>
+          <label>Status
+            <select id="filter-status">
+              <option value="">Semua</option>
+              <option value="bising">Bising</option>
+              <option value="normal">Normal</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Waktu rekam</th><th>Lokasi</th><th>File</th><th>Sumber</th><th>Keyakinan</th><th>Level (dB)</th><th>Status</th><th>Label asli</th><th>Model</th></tr></thead>
+            <tbody id="rec-body"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="prev-btn" type="button">Sebelumnya</button>
+          <span id="page-info"></span>
+          <button id="next-btn" type="button">Berikutnya</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Perbandingan model</h3>
+        <table>
+          <thead><tr><th>Model</th><th>Jumlah</th><th>Keyakinan</th><th>Waktu (ms)</th></tr></thead>
+          <tbody id="model-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Urutan penting: pustaka grafik (lokal, tanpa internet), konfigurasi, API, skrip halaman, lalu main -->
+  <script src="vendor/chart.umd.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/upload.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
